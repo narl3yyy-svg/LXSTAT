@@ -26,7 +26,7 @@ import tkinter as tk
 from tkinter import ttk, font as tkfont, filedialog
 
 APP_NAME = "LXSTAT"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 
 # --------------------------------------------------------------------------
 # Theme
@@ -1278,7 +1278,7 @@ class ListView(tk.Frame):
         self.cols = [dict(id="#0", text="", anchor="w", width=px(200), minwidth=px(100),
                           stretch=True, command=None, kind="text", muted=False)]
         for cid in columns:
-            self.cols.append(dict(id=cid, text="", anchor="w", width=px(80), minwidth=px(40),
+            self.cols.append(dict(id=cid, text="", anchor="w", width=px(80), minwidth=px(64),
                                   stretch=False, command=None, kind="text", muted=False))
         self.colidx = {c["id"]: i for i, c in enumerate(self.cols)}
         self.items = {"": {"children": [], "open": True, "parent": None, "depth": -1}}
@@ -1290,6 +1290,10 @@ class ListView(tk.Frame):
         self._focus = ""
         self._hover = None
         self._hhover = None
+        self._bhover = None
+        self._cdrag = None
+        self._press_col = None
+        self.sort_col, self.sort_desc = None, True
         self._see = None
         self._job = None
         self._n = 0
@@ -1317,8 +1321,10 @@ class ListView(tk.Frame):
         h = self.head
         h.bind("<Configure>", lambda e: self._draw_head())
         h.bind("<Motion>", self._on_head_motion)
-        h.bind("<Leave>", lambda e: self._set_hhover(None))
-        h.bind("<ButtonRelease-1>", self._on_head_click)
+        h.bind("<Leave>", lambda e: self._cdrag is None and self._set_hhover(None))
+        h.bind("<ButtonPress-1>", self._on_head_press)
+        h.bind("<B1-Motion>", self._on_head_drag)
+        h.bind("<ButtonRelease-1>", self._on_head_release)
 
     # ---- Treeview-like API
     def bind(self, seq=None, func=None, add=None):
@@ -1364,6 +1370,8 @@ class ListView(tk.Frame):
                      ("stretch", stretch), ("kind", kind), ("muted", muted)):
             if v is not None:
                 c[k] = v
+        if kind == "bar" and minwidth is None:
+            c["minwidth"] = max(c["minwidth"], px(110))   # bar + percentage need room
         self._schedule()
 
     def tag_configure(self, tag, foreground=None):
@@ -1438,7 +1446,7 @@ class ListView(tk.Frame):
     def selection(self):
         return (self._sel,) if self._sel else ()
 
-    def selection_set(self, iid):
+    def selection_set(self, iid, notify=True):
         if isinstance(iid, (list, tuple)):
             iid = iid[0] if iid else None
         if iid is not None and iid not in self.items:
@@ -1446,7 +1454,8 @@ class ListView(tk.Frame):
         if iid != self._sel:
             self._sel = iid
             self._schedule()
-            self._emit("<<TreeviewSelect>>")
+            if notify:
+                self._emit("<<TreeviewSelect>>")
 
     def selection_remove(self, *iids):
         flat = []
@@ -1645,6 +1654,11 @@ class ListView(tk.Frame):
         self.sb.set(*self.yview())
         self._draw_head()
 
+    def set_sort(self, col, desc):
+        """Show the sort arrow on column `col` (None for no arrow)."""
+        self.sort_col, self.sort_desc = col, desc
+        self._draw_head()
+
     def _draw_head(self):
         h = self.head
         h.delete("all")
@@ -1654,16 +1668,36 @@ class ListView(tk.Frame):
         xs = self._col_x(W)
         cy = px(15)
         fs = self.app.f_small
+        aw = px(8)          # room for the sort arrow
         for j, (col, (a, b)) in enumerate(zip(self.cols, xs)):
-            fg = TXT if self._hhover == j and col["command"] else MUTED
-            text = col["text"]
+            sorted_here = col["id"] == self.sort_col
+            fg = TXT if (sorted_here or (self._hhover == j and col["command"])) else MUTED
+            text = fit_text(fs, col["text"], max(0, b - a - px(28)))
+            tw = fs.measure(text)
             if j == 0:
                 x = a + (px(8) + px(18) if self.is_tree else px(8))
                 h.create_text(x, cy, text=text, anchor="w", font=fs, fill=fg)
+                ax = x + tw + px(7) + aw / 2
             elif col["anchor"] == "e" and col["kind"] != "bar":
                 h.create_text(b - px(10), cy, text=text, anchor="e", font=fs, fill=fg)
+                ax = b - px(10) - tw - px(7) - aw / 2
             else:
                 h.create_text(a + px(10), cy, text=text, anchor="w", font=fs, fill=fg)
+                ax = a + px(10) + tw + px(7) + aw / 2
+            if sorted_here and text:
+                d = aw / 2
+                if self.sort_desc:
+                    pts = (ax - d, cy - d / 2, ax, cy + d / 2, ax + d, cy - d / 2)
+                else:
+                    pts = (ax - d, cy + d / 2, ax, cy - d / 2, ax + d, cy + d / 2)
+                h.create_line(*pts, fill=ACCENT_HI, width=max(1.5, px(1.6)), capstyle="round",
+                              joinstyle="round")
+        # column separators: drag them to resize
+        for j in range(len(self.cols) - 1):
+            bx = xs[j][1]
+            hot = self._bhover == j or (self._cdrag is not None and self._cdrag[0] == j)
+            h.create_line(bx, px(7), bx, px(23), fill=ACCENT if hot else "#323847",
+                          width=2 if hot else 1)
         h.create_line(px(4), px(29), W - px(4), px(29), fill=BORDER)
 
     def _head_col(self, x):
@@ -1673,16 +1707,69 @@ class ListView(tk.Frame):
                 return j
         return None
 
-    def _set_hhover(self, j):
-        if j != self._hhover:
-            self._hhover = j
+    def _boundary_at(self, x):
+        W = max(1, self.body.winfo_width())
+        xs = self._col_x(W)
+        for j in range(len(self.cols) - 1):
+            if abs(x - xs[j][1]) <= px(5):
+                return j
+        return None
+
+    def _set_hhover(self, j, bj=None):
+        if j != self._hhover or bj != self._bhover:
+            self._hhover, self._bhover = j, bj
             self._draw_head()
 
     def _on_head_motion(self, e):
+        if self._cdrag is not None:
+            return
+        bj = self._boundary_at(e.x)
+        j = None if bj is not None else self._head_col(e.x)
+        self._set_hhover(j, bj)
+        if bj is not None:
+            cur = "sb_h_double_arrow"
+        else:
+            cur = "hand2" if (j is not None and self.cols[j]["command"]) else ""
+        self.head.configure(cursor=cur)
+
+    def _on_head_press(self, e):
+        bj = self._boundary_at(e.x)
+        if bj is not None:
+            self._cdrag = (bj, e.x, [c["width"] for c in self.cols],
+                           max(1, self.body.winfo_width()))
+            self._press_col = None
+        else:
+            self._press_col = self._head_col(e.x)
+
+    def _on_head_drag(self, e):
+        if self._cdrag is None:
+            return
+        j, x0, widths, W = self._cdrag
+        dx = e.x - x0
+        cols = self.cols
+        stretch = [i for i, c in enumerate(cols) if c["stretch"]]
+        smin = cols[stretch[0]]["minwidth"] if stretch else 0
+        if cols[j]["stretch"]:
+            # Name column fills the rest: moving its edge resizes the column to its right.
+            k = j + 1
+            others = sum(w for i, w in enumerate(widths) if i != k and not cols[i]["stretch"])
+            hi = max(cols[k]["minwidth"], W - others - smin)
+            cols[k]["width"] = int(min(hi, max(cols[k]["minwidth"], widths[k] - dx)))
+        else:
+            others = sum(w for i, w in enumerate(widths) if i != j and not cols[i]["stretch"])
+            hi = max(cols[j]["minwidth"], W - others - smin) if stretch else 10 ** 6
+            cols[j]["width"] = int(min(hi, max(cols[j]["minwidth"], widths[j] + dx)))
+        self._redraw()
+
+    def _on_head_release(self, e):
+        if self._cdrag is not None:
+            self._cdrag = None
+            self._on_head_motion(e)
+            self._draw_head()
+            return
         j = self._head_col(e.x)
-        self._set_hhover(j)
-        cmd = j is not None and self.cols[j]["command"]
-        self.head.configure(cursor="hand2" if cmd else "")
+        if j is not None and j == self._press_col:
+            self._on_head_click(e)
 
     def _on_head_click(self, e):
         j = self._head_col(e.x)
@@ -1894,6 +1981,7 @@ class App:
         self.cross_fs = tk.BooleanVar(value=False)
         self.sort_key = "size"
         self.sort_desc = True
+        self.list_sort = {"types": ("size", True), "largest": ("size", True)}
         self.iid2node = {}
         self.item2node = {}
         self.node2item = {}
@@ -2375,13 +2463,13 @@ class App:
         t = self.tree
         t.heading("#0", text="Name", anchor="w", command=lambda: self.sort_by("name"))
         t.heading("size", text="Size", anchor="e", command=lambda: self.sort_by("size"))
-        t.heading("pct", text="% of parent", anchor="w", command=lambda: self.sort_by("size"))
+        t.heading("pct", text="% of parent", anchor="w", command=lambda: self.sort_by("pct"))
         t.heading("items", text="Items", anchor="e", command=lambda: self.sort_by("count"))
         t.heading("mtime", text="Modified", anchor="e", command=lambda: self.sort_by("mtime"))
         t.column("#0", width=px(300), minwidth=px(150), stretch=True)
         t.column("size", width=px(86), anchor="e")
         t.column("pct", width=px(150), kind="bar")
-        t.column("items", width=px(78), anchor="e", muted=True)
+        t.column("items", width=px(92), anchor="e", muted=True)
         t.column("mtime", width=px(96), anchor="e", muted=True)
         t.tag_configure("err", foreground="#ff8a94")
         t.tag_configure("mount", foreground=MUTED)
@@ -2395,11 +2483,12 @@ class App:
 
         f2, self.types = self._make_tree(stack, ("cat", "size", "pct", "files"))
         ty = self.types
-        ty.heading("#0", text="Extension", anchor="w")
-        ty.heading("cat", text="Type", anchor="w")
-        ty.heading("size", text="Size", anchor="e")
-        ty.heading("pct", text="% of total", anchor="w")
-        ty.heading("files", text="Files", anchor="e")
+        srt = self.sort_list
+        ty.heading("#0", text="Extension", anchor="w", command=lambda: srt("types", "#0"))
+        ty.heading("cat", text="Type", anchor="w", command=lambda: srt("types", "cat"))
+        ty.heading("size", text="Size", anchor="e", command=lambda: srt("types", "size"))
+        ty.heading("pct", text="% of total", anchor="w", command=lambda: srt("types", "pct"))
+        ty.heading("files", text="Files", anchor="e", command=lambda: srt("types", "files"))
         ty.column("#0", width=px(130), minwidth=px(110), stretch=True)
         ty.column("cat", width=px(170), muted=True)
         ty.column("size", width=px(86), anchor="e")
@@ -2409,10 +2498,10 @@ class App:
 
         f3, self.largest = self._make_tree(stack, ("size", "where", "mtime"))
         lg = self.largest
-        lg.heading("#0", text="File", anchor="w")
-        lg.heading("size", text="Size", anchor="e")
-        lg.heading("where", text="Folder", anchor="w")
-        lg.heading("mtime", text="Modified", anchor="e")
+        lg.heading("#0", text="File", anchor="w", command=lambda: srt("largest", "#0"))
+        lg.heading("size", text="Size", anchor="e", command=lambda: srt("largest", "size"))
+        lg.heading("where", text="Folder", anchor="w", command=lambda: srt("largest", "where"))
+        lg.heading("mtime", text="Modified", anchor="e", command=lambda: srt("largest", "mtime"))
         lg.column("#0", width=px(230), minwidth=px(160), stretch=True)
         lg.column("size", width=px(86), anchor="e")
         lg.column("where", width=px(230), muted=True)
@@ -2554,7 +2643,7 @@ class App:
     def sorted_children(self, node):
         kids = node.children or []
         k = self.sort_key
-        if k == "size":
+        if k in ("size", "pct"):   # % of parent orders the same way as size
             if self.sort_desc:
                 return kids
             return list(reversed(kids))
@@ -2597,11 +2686,21 @@ class App:
             self.reveal(self.selected)
 
     def _update_headings(self):
-        arrow = " ▾" if self.sort_desc else " ▴"
-        names = {"#0": ("Name", "name"), "size": ("Size", "size"), "items": ("Items", "count"),
-                 "mtime": ("Modified", "mtime")}
-        for col, (label, key) in names.items():
-            self.tree.heading(col, text=label + (arrow if key == self.sort_key else ""))
+        col = {"name": "#0", "size": "size", "pct": "pct", "count": "items",
+               "mtime": "mtime"}[self.sort_key]
+        self.tree.set_sort(col, self.sort_desc)
+
+    # Sort state of the two flat lists: (column, descending).
+    LIST_SORT_DEFAULT = {"#0": False, "cat": False, "where": False}
+
+    def sort_list(self, which, col):
+        cur, desc = self.list_sort[which]
+        if cur == col:
+            desc = not desc
+        else:
+            desc = self.LIST_SORT_DEFAULT.get(col, True)
+        self.list_sort[which] = (col, desc)
+        (self.fill_types if which == "types" else self.fill_largest)(keep=True)
 
     def sort_by(self, key):
         if self.sort_key == key:
@@ -2667,40 +2766,63 @@ class App:
         self.update_status()
 
     # ----------------------------------------------------- types & largest
-    def fill_types(self):
+    def fill_types(self, keep=False):
         t = self.types
+        sel = t.selection()[0] if (keep and t.selection()) else None
         t.delete(*t.get_children())
         self.ty_iid.clear()
+        col, desc = self.list_sort["types"]
+        t.set_sort(col, desc)
         if not self.stats:
             return
         exts = self.stats["exts"]
         total = sum(v[0] for v in exts.values()) or 1
-        rows = sorted(exts.items(), key=lambda kv: kv[1][0], reverse=True)[:600]
-        for i, (e, (s, n)) in enumerate(rows):
+        # the 600 biggest types (row ids follow that rank), shown in the chosen order
+        rows = list(enumerate(sorted(exts.items(), key=lambda kv: kv[1][0], reverse=True)[:600]))
+        key = {"#0": lambda r: r[1][0].lower(), "cat": lambda r: (cat_of_ext(r[1][0])[0],
+                                                                  -r[1][1][0]),
+               "files": lambda r: r[1][1][1]}.get(col, lambda r: r[1][1][0])
+        rows.sort(key=key, reverse=desc)
+        for i, (e, (s, n)) in rows:
             cat = cat_of_ext(e)
             iid = "t%d" % i
             self.ty_iid[iid] = e
             t.insert("", "end", iid=iid, text=" " + (disp(e) if e else "(none)"),
                      image=self.icon("chip", cat[1]),
                      values=(cat[0], human(s), (float(s) / total, cat[1]), "{:,}".format(n)))
+        if sel in self.ty_iid:
+            t.selection_set(sel, notify=False)
+            t.see(sel)
 
-    def fill_largest(self):
+    def fill_largest(self, keep=False):
         t = self.largest
+        sel = t.selection()[0] if (keep and t.selection()) else None
         t.delete(*t.get_children())
         self.lg_iid.clear()
+        col, desc = self.list_sort["largest"]
+        t.set_sort(col, desc)
         if not self.stats:
             return
         root_path = self.scan_root.path()
+        rows = []
         for i, n in enumerate(self.stats["largest"]):
             if self.sz(n) <= 0:
                 break
-            iid = "l%d" % i
-            self.lg_iid[iid] = n
             where = n.parent.path() if n.parent else ""
             if where.startswith(root_path):
                 where = "." + where[len(root_path):] if root_path != "/" else where
+            rows.append((i, n, where))
+        key = {"#0": lambda r: r[1].name.lower(), "where": lambda r: r[2].lower(),
+               "mtime": lambda r: r[1].mtime}.get(col, lambda r: self.sz(r[1]))
+        rows.sort(key=key, reverse=desc)
+        for i, n, where in rows:
+            iid = "l%d" % i
+            self.lg_iid[iid] = n
             t.insert("", "end", iid=iid, text=" " + disp(n.name), image=self.node_icon(n),
                      values=(human(self.sz(n)), disp(where), fmt_time(n.mtime)))
+        if sel in self.lg_iid:
+            t.selection_set(sel, notify=False)
+            t.see(sel)
         self._update_left_info()
 
     def _update_left_info(self):
