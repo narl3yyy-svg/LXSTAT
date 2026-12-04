@@ -50,6 +50,14 @@ GOOD = "#3fcf8e"
 FOLDER = "#7c9cff"
 DIRBG = ("#232836", "#1d212c")
 SMALLITEMS = "#3a4152"
+MENU_BG = "#1c2029"
+MENU_BORDER = "#323847"
+ROW_HOVER = "#1f232d"
+SEL_BG = "#26325a"
+TRACK = "#262b36"
+# Branch colors for the sunburst: each top-level slice gets one, its contents get shades.
+SUN_PALETTE = ["#6d8dff", "#b07cff", "#ff6f9c", "#ff9466", "#f2c85b", "#5fd39a", "#3cc7c2",
+               "#58adff", "#9d8cff", "#e98ad8"]
 
 CATEGORIES = [
     ("Video", "#f2555a", "mp4 mkv avi mov wmv flv webm m4v mpg mpeg ts m2ts mts 3gp vob ogv rmvb"),
@@ -191,6 +199,11 @@ def lighten(c, amt):
 def darken(c, amt):
     r, g, b = hex_to_rgb(c)
     return rgb_to_hex(r * (1 - amt), g * (1 - amt), b * (1 - amt))
+
+
+def mix(c1, c2, t):
+    a, b = hex_to_rgb(c1), hex_to_rgb(c2)
+    return rgb_to_hex(*(a[i] + (b[i] - a[i]) * t for i in range(3)))
 
 
 def hls(h, l, s):
@@ -764,10 +777,11 @@ def empty_trash(dirs):
 # --------------------------------------------------------------------------
 class RoundButton(tk.Canvas):
     def __init__(self, master, text, command=None, kind="default", font=None, padx=14, pady=7,
-                 radius=8, bg=None):
+                 radius=8, bg=None, icon=None):
         self.bgc = bg or master.cget("bg")
         super().__init__(master, highlightthickness=0, bd=0, bg=self.bgc, cursor="hand2")
         self.text = text
+        self.icon = icon
         self.command = command
         self.kind = kind
         self.font = font
@@ -800,12 +814,21 @@ class RoundButton(tk.Canvas):
 
     def _draw(self):
         self.delete("all")
-        w = self.font.measure(self.text) + 2 * self.padx
-        h = self.font.metrics("linespace") + 2 * self.pady
+        isz = px(16)
+        gap = px(8) if self.text else 0
+        tw = self.font.measure(self.text) if self.text else 0
+        iw = (isz + gap) if self.icon else 0
+        w = tw + iw + 2 * self.padx
+        h = max(self.font.metrics("linespace"), isz) + 2 * self.pady
         self.configure(width=w, height=h)
         fill, fg = self._colors()
         round_rect(self, 0, 0, w, h, self.radius, fill=fill, outline=fill)
-        self.create_text(w / 2, h / 2, text=self.text, fill=fg, font=self.font)
+        x = self.padx
+        if self.icon:
+            draw_icon(self, self.icon, x, (h - isz) / 2.0, isz, fg, bg=fill)
+            x += iw
+        if self.text:
+            self.create_text(x, h / 2, text=self.text, fill=fg, font=self.font, anchor="w")
 
     def _enter(self, _e):
         self.hover = True
@@ -855,6 +878,918 @@ class Segmented(tk.Frame):
             b.set_active(j == i)
         if fire and changed and self.command:
             self.command(i)
+
+
+def draw_icon(c, name, x, y, s, color, tags=(), bg=MENU_BG):
+    """Small line icons drawn on a canvas. (x, y) is the top-left of an s-by-s box."""
+    w = max(1.4, s / 11.0)
+
+    def P(*pts):
+        out = []
+        for i in range(0, len(pts), 2):
+            out.append(x + pts[i] * s)
+            out.append(y + pts[i + 1] * s)
+        return out
+
+    def line(*pts, **kw):
+        c.create_line(*P(*pts), fill=color, width=w, capstyle="round", joinstyle="round",
+                      tags=tags, **kw)
+
+    def oval(x0, y0, x1, y1, fill=""):
+        c.create_oval(*P(x0, y0, x1, y1), outline=color, width=w, fill=fill, tags=tags)
+
+    if name == "drive":
+        line(.14, .30, .86, .30, .86, .72, .14, .72, .14, .30)
+        line(.26, .51, .52, .51)
+        oval(.68, .47, .76, .55, fill=color)
+    elif name == "folder":
+        line(.10, .24, .40, .24, .50, .34, .90, .34, .90, .80, .10, .80, .10, .24)
+    elif name == "refresh":
+        c.create_arc(*P(.18, .18, .82, .82), start=60, extent=270, style="arc", outline=color,
+                     width=w, tags=tags)
+        line(.56, .08, .68, .24, .50, .33)
+    elif name == "trash":
+        line(.14, .26, .86, .26)
+        line(.38, .26, .40, .13, .60, .13, .62, .26)
+        line(.24, .26, .29, .87, .71, .87, .76, .26)
+        line(.43, .42, .44, .72)
+        line(.57, .42, .56, .72)
+    elif name == "sliders":
+        for yy, kx in ((.25, .66), (.5, .34), (.75, .58)):
+            line(.12, yy, .88, yy)
+            oval(kx - .09, yy - .09, kx + .09, yy + .09, fill=bg)
+    elif name == "up":
+        line(.5, .84, .5, .18)
+        line(.24, .43, .5, .17, .76, .43)
+    elif name == "open":
+        line(.42, .20, .20, .20, .20, .80, .80, .80, .80, .58)
+        line(.56, .20, .80, .20, .80, .44)
+        line(.80, .20, .46, .54)
+    elif name == "chart":
+        oval(.14, .14, .86, .86)
+        oval(.36, .36, .64, .64)
+        line(.5, .14, .5, .36)
+    elif name == "copy":
+        line(.34, .34, .84, .34, .84, .86, .34, .86, .34, .34)
+        line(.20, .66, .16, .66, .16, .14, .66, .14, .66, .20)
+    elif name == "x":
+        oval(.12, .12, .88, .88)
+        line(.36, .36, .64, .64)
+        line(.64, .36, .36, .64)
+    elif name == "check":
+        line(.20, .52, .42, .74, .82, .28)
+    elif name == "info":
+        oval(.12, .12, .88, .88)
+        line(.5, .46, .5, .70)
+        oval(.47, .28, .53, .34, fill=color)
+    elif name == "home":
+        line(.14, .46, .5, .16, .86, .46)
+        line(.24, .38, .24, .84, .76, .84, .76, .38)
+    elif name == "warn":
+        line(.5, .12, .90, .84, .10, .84, .5, .12)
+        line(.5, .38, .5, .58)
+        oval(.47, .68, .53, .74, fill=color)
+
+
+class PopupMenu:
+    """A dark, canvas-drawn popup menu.
+
+    Tk's own menus use an X11 pointer grab to notice clicks elsewhere. Under Wayland the app
+    runs through XWayland, where that grab never sees clicks on Wayland windows, so a Tk menu
+    could stay stuck on screen over other apps. This one never takes the focus away from the
+    main window and closes as soon as that window loses focus, on any click or scroll in the
+    app, on Escape, and when the window moves or is minimized.
+    """
+    KEYTAG = "LxstatMenuKeys"
+
+    def __init__(self, app):
+        self.app = app
+        self.root = app.root
+        self.win = None
+        self.canvas = None
+        self.rows = []          # (y0, y1, entry or None for a separator)
+        self.active = -1
+        self.width = 0
+        self._keyw = None
+        self._armed = 0.0
+        self._poll = None
+        self.root.bind_class(self.KEYTAG, "<Key>", self._on_key)
+        self.root.bind_all("<ButtonPress>", self._on_any_press, add="+")
+        self.root.bind("<FocusOut>", self._on_focus_out, add="+")
+        self.root.bind("<Configure>", self._on_root_configure, add="+")
+        self.root.bind("<Unmap>", lambda e: self.close(), add="+")
+        self._root_geom = None
+        self._opening = False
+        self.closed_at = 0.0
+
+    def is_open(self):
+        return self.win is not None and self.win.winfo_ismapped()
+
+    def _build(self):
+        w = tk.Toplevel(self.root)
+        w.withdraw()
+        w.overrideredirect(True)
+        try:
+            w.wm_attributes("-type", "popup_menu")   # lets the compositor treat it as a menu
+        except tk.TclError:
+            pass
+        c = tk.Canvas(w, bg=MENU_BG, highlightthickness=1, highlightbackground=MENU_BORDER,
+                      highlightcolor=MENU_BORDER, bd=0)
+        c.pack(fill="both", expand=True)
+        c.bind("<Motion>", self._on_motion)
+        c.bind("<Leave>", lambda e: self._set_active(-1))
+        c.bind("<ButtonPress>", lambda e: "break")
+        c.bind("<ButtonRelease-1>", self._on_release)
+        self.win, self.canvas = w, c
+
+    def popup(self, entries, x, y, header=None, anchor_below=None):
+        """entries: dicts with label, command, icon, shortcut, danger, check, enabled; or None
+        for a separator. (x, y) is the screen position, normally the pointer."""
+        self.close()
+        if self.win is None:
+            self._build()
+        c = self.canvas
+        f, fs = self.app.f_body, self.app.f_small
+        rh, sh, pad = px(32), px(9), px(6)
+        has_icons = any(e and (e.get("icon") or e.get("check") is not None) for e in entries)
+        tx = px(14) + (px(26) if has_icons else 0)
+        wmax = 0
+        for e in entries:
+            if e:
+                wl = f.measure(e["label"])
+                ws = fs.measure(e.get("shortcut", "")) + px(28) if e.get("shortcut") else 0
+                wmax = max(wmax, wl + ws)
+        hw = 0
+        if header:
+            hw = max(self.app.f_bold.measure(header[0]), fs.measure(header[1]) if len(header) > 1
+                     else 0)
+        W = max(px(200), tx + wmax + px(18), hw + px(30))
+        W = min(W, px(420))
+        self.rows = []
+        y0 = pad
+        if header:
+            y0 += px(46) + px(6)
+        for e in entries:
+            hgt = sh if e is None else rh
+            self.rows.append((y0, y0 + hgt, e))
+            y0 += hgt
+        H = y0 + pad
+        self.width, self.height, self.tx = W, H, tx
+        self.header = header
+        self.active = -1
+        self._draw()
+        # keep it on the screen
+        sw, shh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        if anchor_below is not None:
+            x, y = anchor_below
+        X = x if x + W <= sw - 4 else max(4, x - W)
+        Y = y if y + H <= shh - 4 else max(4, y - H)
+        self.win.geometry("%dx%d+%d+%d" % (W, H, X, Y))
+        self.win.deiconify()
+        self.win.lift()
+        # read keys without moving the focus (moving it would hide focus loss, see above)
+        fw = self.root.focus_get() or self.root
+        tags = fw.bindtags()
+        if self.KEYTAG not in tags:
+            fw.bindtags((self.KEYTAG,) + tags)
+        self._keyw = fw
+        self._root_geom = (self.root.winfo_rootx(), self.root.winfo_rooty(),
+                           self.root.winfo_width(), self.root.winfo_height())
+        self._armed = time.time() + 0.15
+        # The right-click that opened the menu is still being dispatched and would reach
+        # _on_any_press next; ignore presses until that event is done.
+        self._opening = True
+        self.root.after_idle(self._opened)
+        self._poll = self.root.after(250, self._check)
+
+    def _opened(self):
+        self._opening = False
+
+    def _draw(self):
+        c = self.canvas
+        c.delete("all")
+        W = self.width
+        f, fs = self.app.f_body, self.app.f_small
+        if self.header:
+            name = fit_text(self.app.f_bold, self.header[0], W - px(28))
+            c.create_text(px(14), px(16), text=name, anchor="w", font=self.app.f_bold, fill=TXT)
+            if len(self.header) > 1:
+                c.create_text(px(14), px(36), text=fit_text(fs, self.header[1], W - px(28)),
+                              anchor="w", font=fs, fill=MUTED)
+            c.create_line(px(1), px(52), W - px(1), px(52), fill=MENU_BORDER)
+        for i, (y0, y1, e) in enumerate(self.rows):
+            if e is None:
+                m = (y0 + y1) // 2
+                c.create_line(px(10), m, W - px(10), m, fill=MENU_BORDER)
+                continue
+            enabled = e.get("enabled", True)
+            danger = e.get("danger")
+            hot = i == self.active and enabled
+            if hot:
+                round_rect(c, px(5), y0 + 1, W - px(5), y1 - 1, px(7),
+                           fill=DANGER if danger else ACCENT, outline="")
+            fg = "#ffffff" if hot else (FAINT if not enabled else ("#ff8a94" if danger else TXT))
+            cy = (y0 + y1) / 2.0
+            ic = e.get("icon")
+            if e.get("check") is not None:
+                if e["check"]:
+                    draw_icon(c, "check", px(14), cy - px(8), px(16), fg)
+            elif ic:
+                draw_icon(c, ic, px(14), cy - px(8), px(16),
+                          fg if (hot or danger or not enabled) else MUTED)
+            c.create_text(self.tx, cy, text=e["label"], anchor="w", font=f, fill=fg)
+            if e.get("shortcut"):
+                c.create_text(W - px(14), cy, text=e["shortcut"], anchor="e", font=fs,
+                              fill="#dfe5ff" if hot else FAINT)
+
+    def _row_at(self, y):
+        for i, (y0, y1, e) in enumerate(self.rows):
+            if y0 <= y < y1 and e is not None and e.get("enabled", True):
+                return i
+        return -1
+
+    def _set_active(self, i):
+        if i != self.active:
+            self.active = i
+            self._draw()
+
+    def _on_motion(self, e):
+        self._set_active(self._row_at(e.y))
+
+    def _on_release(self, e):
+        i = self._row_at(e.y)
+        if i >= 0:
+            self._invoke(i)
+        return "break"
+
+    def _invoke(self, i):
+        entry = self.rows[i][2]
+        self.close()
+        cmd = entry.get("command")
+        if cmd is not None:
+            self.root.after_idle(cmd)
+
+    def _on_key(self, e):
+        k = e.keysym
+        if k == "Escape":
+            self.close()
+        elif k in ("Down", "Up", "Tab"):
+            idx = [i for i, r in enumerate(self.rows) if r[2] is not None and
+                   r[2].get("enabled", True)]
+            if idx:
+                if self.active not in idx:
+                    nxt = idx[0] if k != "Up" else idx[-1]
+                else:
+                    j = idx.index(self.active) + (-1 if k == "Up" else 1)
+                    nxt = idx[j % len(idx)]
+                self._set_active(nxt)
+        elif k in ("Return", "KP_Enter", "space"):
+            if self.active >= 0:
+                self._invoke(self.active)
+        return "break"     # while the menu is open, keys belong to it (Delete must not delete)
+
+    def _on_any_press(self, e):
+        if self._opening:
+            return
+        if self.is_open() and not str(e.widget).startswith(str(self.win)):
+            self.close()
+
+    def _on_focus_out(self, _e):
+        if self.is_open() and time.time() >= self._armed:
+            self.close()
+
+    def _on_root_configure(self, e):
+        if e.widget is self.root and self.is_open() and self._root_geom is not None:
+            g = (self.root.winfo_rootx(), self.root.winfo_rooty(), self.root.winfo_width(),
+                 self.root.winfo_height())
+            if g != self._root_geom:
+                self.close()
+
+    def _check(self):
+        self._poll = None
+        if not self.is_open():
+            return
+        try:
+            gone = (self.root.focus_get() is None and time.time() >= self._armed) or \
+                self.root.state() != "normal"
+        except (tk.TclError, KeyError):
+            gone = True
+        if gone:
+            self.close()
+        else:
+            self._poll = self.root.after(250, self._check)
+
+    def close(self):
+        if self.is_open():
+            self.closed_at = time.time()
+        if self._poll is not None:
+            self.root.after_cancel(self._poll)
+            self._poll = None
+        kw, self._keyw = self._keyw, None
+        if kw is not None:
+            try:
+                kw.bindtags(tuple(t for t in kw.bindtags() if t != self.KEYTAG))
+            except tk.TclError:
+                pass
+        if self.win is not None:
+            try:
+                self.win.withdraw()
+            except tk.TclError:
+                pass
+        self.rows = []      # drop the commands, and with them any scan nodes they reference
+        self.active = -1
+
+    unpost = close
+
+
+class SlimScrollbar(tk.Canvas):
+    """A thin rounded scrollbar (speaks the same yscrollcommand protocol as Tk's)."""
+
+    def __init__(self, master, command, bg):
+        super().__init__(master, width=px(10), bg=bg, highlightthickness=0, bd=0)
+        self.command = command
+        self.first, self.last = 0.0, 1.0
+        self.hover = False
+        self._drag = None
+        self.bind("<Configure>", lambda e: self._draw())
+        self.bind("<Enter>", lambda e: self._hover(True))
+        self.bind("<Leave>", lambda e: self._hover(False))
+        self.bind("<ButtonPress-1>", self._press)
+        self.bind("<B1-Motion>", self._motion)
+        self.bind("<ButtonRelease-1>", self._release)
+
+    def _hover(self, v):
+        self.hover = v
+        self._draw()
+
+    def set(self, first, last):
+        self.first, self.last = float(first), float(last)
+        self._draw()
+
+    def _thumb(self):
+        h = self.winfo_height()
+        y0, y1 = self.first * h, self.last * h
+        if y1 - y0 < px(28):
+            y1 = y0 + px(28)
+            if y1 > h:
+                y0, y1 = h - px(28), h
+        return y0, y1
+
+    def _draw(self):
+        self.delete("all")
+        if self.last - self.first >= 0.999:
+            return
+        w = self.winfo_width()
+        y0, y1 = self._thumb()
+        col = "#4a5266" if (self.hover or self._drag) else PANEL3
+        p = px(2)
+        round_rect(self, p, y0 + p, w - p, y1 - p, (w - 2 * p) / 2.0, fill=col, outline=col)
+
+    def _press(self, e):
+        y0, y1 = self._thumb()
+        if y0 <= e.y <= y1:
+            self._drag = (e.y, self.first)
+        else:
+            self.command("scroll", 1 if e.y > y1 else -1, "pages")
+
+    def _motion(self, e):
+        if self._drag:
+            y, f0 = self._drag
+            self.command("moveto", f0 + (e.y - y) / max(1, self.winfo_height()))
+
+    def _release(self, _e):
+        self._drag = None
+        self._draw()
+
+
+class ListView(tk.Frame):
+    """A canvas-drawn list or tree with real size bars, hover rows and a rounded selection.
+
+    It offers the small part of the ttk.Treeview API that LXSTAT uses (insert, delete,
+    get_children, item, selection, focus, see, identify_row, heading, column, tag_configure
+    and the <<TreeviewSelect>> / <<TreeviewOpen>> events), and only draws the rows on screen.
+    """
+
+    def __init__(self, master, app, columns, tree=False):
+        super().__init__(master, bg=PANEL)
+        self.app = app
+        self.is_tree = tree
+        self.rh = px(30)
+        self.cols = [dict(id="#0", text="", anchor="w", width=px(200), minwidth=px(100),
+                          stretch=True, command=None, kind="text", muted=False)]
+        for cid in columns:
+            self.cols.append(dict(id=cid, text="", anchor="w", width=px(80), minwidth=px(40),
+                                  stretch=False, command=None, kind="text", muted=False))
+        self.colidx = {c["id"]: i for i, c in enumerate(self.cols)}
+        self.items = {"": {"children": [], "open": True, "parent": None, "depth": -1}}
+        self.tagfg = {}
+        self._flat, self._index = [], {}
+        self._dirty = True
+        self.top = 0
+        self._sel = None
+        self._focus = ""
+        self._hover = None
+        self._hhover = None
+        self._see = None
+        self._job = None
+        self._n = 0
+        self._handlers = {}
+        self._emit_jobs = set()
+        self.head = tk.Canvas(self, height=px(30), bg=PANEL, highlightthickness=0)
+        self.head.pack(fill="x", side="top", padx=(0, px(14)))
+        wrap = tk.Frame(self, bg=PANEL)
+        wrap.pack(fill="both", expand=True)
+        self.sb = SlimScrollbar(wrap, self.yview, PANEL)
+        self.sb.pack(side="right", fill="y", padx=(px(2), px(2)), pady=(px(2), px(6)))
+        self.body = tk.Canvas(wrap, bg=PANEL, highlightthickness=0, takefocus=1)
+        self.body.pack(side="left", fill="both", expand=True, pady=(0, px(6)))
+        b = self.body
+        b.bind("<Configure>", lambda e: self._schedule())
+        b.bind("<Motion>", self._on_motion)
+        b.bind("<Leave>", lambda e: self._set_hover(None))
+        b.bind("<ButtonPress-1>", self._on_click)
+        b.bind("<Double-Button-1>", self._on_double)
+        b.bind("<Button-4>", lambda e: self.yview("scroll", -3, "units"))
+        b.bind("<Button-5>", lambda e: self.yview("scroll", 3, "units"))
+        b.bind("<MouseWheel>", lambda e: self.yview("scroll", -3 if e.delta > 0 else 3, "units"))
+        for k in ("Up", "Down", "Prior", "Next", "Home", "End", "Left", "Right"):
+            b.bind("<%s>" % k, self._on_key)
+        h = self.head
+        h.bind("<Configure>", lambda e: self._draw_head())
+        h.bind("<Motion>", self._on_head_motion)
+        h.bind("<Leave>", lambda e: self._set_hhover(None))
+        h.bind("<ButtonRelease-1>", self._on_head_click)
+
+    # ---- Treeview-like API
+    def bind(self, seq=None, func=None, add=None):
+        if seq and seq.startswith("<<"):
+            # Virtual events are dispatched here rather than with event_generate: Tk drops
+            # those for a window that was only just shown, losing the first selection.
+            lst = self._handlers.setdefault(seq, [])
+            if not add:
+                del lst[:]
+            lst.append(func)
+            return None
+        return self.body.bind(seq, func, "+")
+
+    def _emit(self, seq, now=False):
+        ev = tk.Event()
+        ev.widget = self
+
+        def fire():
+            self._emit_jobs.discard(seq)
+            for f in list(self._handlers.get(seq, ())):
+                f(ev)
+
+        if now:
+            fire()
+        elif seq not in self._emit_jobs:       # coalesce, like Treeview does
+            self._emit_jobs.add(seq)
+            self.after_idle(fire)
+
+    def heading(self, col, text=None, anchor=None, command=None):
+        c = self.cols[self.colidx[col]]
+        if text is not None:
+            c["text"] = text
+        if anchor is not None:
+            c["anchor"] = anchor
+        if command is not None:
+            c["command"] = command
+        self._draw_head()
+
+    def column(self, col, width=None, minwidth=None, anchor=None, stretch=None, kind=None,
+               muted=None):
+        c = self.cols[self.colidx[col]]
+        for k, v in (("width", width), ("minwidth", minwidth), ("anchor", anchor),
+                     ("stretch", stretch), ("kind", kind), ("muted", muted)):
+            if v is not None:
+                c[k] = v
+        self._schedule()
+
+    def tag_configure(self, tag, foreground=None):
+        self.tagfg[tag] = foreground
+
+    def insert(self, parent, index, iid=None, text="", image=None, values=(), tags=(),
+               open=False):
+        if iid is None:
+            self._n += 1
+            iid = "I%d" % self._n
+        if isinstance(tags, str):
+            tags = (tags,)
+        self.items[iid] = {"parent": parent, "children": [], "text": text, "image": image,
+                           "values": tuple(values), "tags": tuple(tags), "open": bool(open),
+                           "depth": 0}
+        sib = self.items[parent]["children"]
+        if index == "end":
+            sib.append(iid)
+        else:
+            sib.insert(int(index), iid)
+        self._changed()
+        return iid
+
+    def delete(self, *iids):
+        gone = set()
+        parents = set()
+        for iid in iids:
+            if iid in gone or iid == "" or iid not in self.items:
+                continue
+            parents.add(self.items[iid]["parent"])
+            stack = [iid]
+            while stack:
+                i = stack.pop()
+                gone.add(i)
+                stack.extend(self.items[i]["children"])
+        if not gone:
+            return
+        for p in parents:
+            if p in self.items and p not in gone:
+                self.items[p]["children"] = [c for c in self.items[p]["children"]
+                                             if c not in gone]
+        for i in gone:
+            del self.items[i]
+        if self._sel in gone:
+            self._sel = None
+        if self._focus in gone:
+            self._focus = ""
+        if self._hover in gone:
+            self._hover = None
+        self._changed()
+
+    def get_children(self, iid=""):
+        return tuple(self.items[iid]["children"])
+
+    def exists(self, iid):
+        return iid != "" and iid in self.items
+
+    def item(self, iid, **kw):
+        it = self.items[iid]
+        if not kw:
+            return {"text": it["text"], "values": list(it["values"]), "open": it["open"],
+                    "tags": list(it["tags"])}
+        if "open" in kw:
+            it["open"] = bool(kw["open"])
+            self._dirty = True
+        if "values" in kw:
+            it["values"] = tuple(kw["values"])
+        if "text" in kw:
+            it["text"] = kw["text"]
+        self._schedule()
+
+    def selection(self):
+        return (self._sel,) if self._sel else ()
+
+    def selection_set(self, iid):
+        if isinstance(iid, (list, tuple)):
+            iid = iid[0] if iid else None
+        if iid is not None and iid not in self.items:
+            return
+        if iid != self._sel:
+            self._sel = iid
+            self._schedule()
+            self._emit("<<TreeviewSelect>>")
+
+    def selection_remove(self, *iids):
+        flat = []
+        for i in iids:
+            flat.extend(i if isinstance(i, (list, tuple)) else (i,))
+        if self._sel in flat:
+            self._sel = None
+            self._schedule()
+            self._emit("<<TreeviewSelect>>")
+
+    def focus(self, iid=None):
+        if iid is None:
+            return self._focus
+        self._focus = iid
+
+    def see(self, iid):
+        if iid not in self.items:
+            return
+        p = self.items[iid]["parent"]
+        while p:
+            if not self.items[p]["open"]:
+                self.items[p]["open"] = True
+                self._dirty = True
+            p = self.items[p]["parent"]
+        self._see = iid
+        self._schedule()
+
+    def identify_row(self, y):
+        self._ensure_flat()
+        i = self.top + int(y // self.rh)
+        return self._flat[i] if 0 <= i < len(self._flat) and y >= 0 else ""
+
+    def bbox(self, iid):
+        self._ensure_flat()
+        i = self._index.get(iid)
+        if i is None or i < self.top or (i - self.top) * self.rh > self.body.winfo_height():
+            return ""
+        return (0, (i - self.top) * self.rh, self.body.winfo_width(), self.rh)
+
+    def yview(self, *args):
+        self._ensure_flat()
+        n = len(self._flat)
+        vis = self._visible()
+        if not args:
+            return (self.top / n, min(1.0, (self.top + vis) / n)) if n else (0.0, 1.0)
+        if args[0] == "moveto":
+            self.top = int(round(float(args[1]) * n))
+        elif args[0] == "scroll":
+            step = int(args[1]) * (max(1, vis - 1) if args[2] == "pages" else 1)
+            self.top += step
+        self._clamp()
+        self._redraw()
+
+    # ---- internals
+    def _changed(self):
+        self._dirty = True
+        self._schedule()
+
+    def _schedule(self):
+        if self._job is None:
+            self._job = self.after_idle(self._redraw)
+
+    def _visible(self):
+        return max(1, self.body.winfo_height() // self.rh)
+
+    def _clamp(self):
+        n, vis = len(self._flat), self._visible()
+        self.top = max(0, min(self.top, n - vis))
+
+    def _ensure_flat(self):
+        if not self._dirty:
+            return
+        out = []
+        items = self.items
+        stack = [(c, 0) for c in reversed(items[""]["children"])]
+        while stack:
+            iid, d = stack.pop()
+            it = items[iid]
+            it["depth"] = d
+            out.append(iid)
+            if it["open"] and it["children"]:
+                stack.extend((c, d + 1) for c in reversed(it["children"]))
+        self._flat = out
+        self._index = {iid: i for i, iid in enumerate(out)}
+        self._dirty = False
+
+    def _col_x(self, W):
+        fixed = sum(c["width"] for c in self.cols if not c["stretch"])
+        out, x = [], 0
+        for c in self.cols:
+            w = c["width"] if not c["stretch"] else max(c["minwidth"], W - fixed)
+            out.append((x, x + w))
+            x += w
+        return out
+
+    def _indent(self, it):
+        return px(8) + (it["depth"] * px(18) + px(18) if self.is_tree else 0)
+
+    def _redraw(self):
+        if self._job is not None:
+            try:
+                self.after_cancel(self._job)
+            except tk.TclError:
+                pass
+            self._job = None
+        self._ensure_flat()
+        c = self.body
+        c.delete("all")
+        W, H = c.winfo_width(), c.winfo_height()
+        rh = self.rh
+        vis = self._visible()
+        if self._see is not None:
+            i = self._index.get(self._see)
+            self._see = None
+            if i is not None and H > 1:
+                if i < self.top:
+                    self.top = max(0, i - 2)
+                elif i >= self.top + vis:
+                    self.top = i - vis + 3
+        self._clamp()
+        xs = self._col_x(W)
+        f = self.app.f_body
+        fs = self.app.f_small
+        items = self._flat
+        for r in range(vis + 1):
+            i = self.top + r
+            if i >= len(items):
+                break
+            iid = items[i]
+            it = self.items[iid]
+            y = r * rh
+            cy = y + rh / 2.0
+            if iid == self._sel:
+                round_rect(c, px(4), y + 1, W - px(4), y + rh - 1, px(8), fill=SEL_BG,
+                           outline="")
+                round_rect(c, px(4), y + px(8), px(7), y + rh - px(8), px(1), fill=ACCENT,
+                           outline="")
+            elif iid == self._hover:
+                round_rect(c, px(4), y + 1, W - px(4), y + rh - 1, px(8), fill=ROW_HOVER,
+                           outline="")
+            x0, x1 = xs[0]
+            ind = x0 + self._indent(it)
+            if self.is_tree and it["children"]:
+                ax = ind - px(10)
+                col = TXT if iid == self._hover else MUTED
+                if it["open"]:
+                    c.create_line(ax - px(4), cy - px(2), ax, cy + px(2), ax + px(4), cy - px(2),
+                                  fill=col, width=max(1.5, px(1.6)), capstyle="round",
+                                  joinstyle="round")
+                else:
+                    c.create_line(ax - px(2), cy - px(4), ax + px(2), cy, ax - px(2), cy + px(4),
+                                  fill=col, width=max(1.5, px(1.6)), capstyle="round",
+                                  joinstyle="round")
+            tx = ind
+            img = it["image"]
+            if img:
+                c.create_image(tx, cy, image=img, anchor="w")
+                tx += img.width() + px(8)
+            fg = TXT
+            for t in it["tags"]:
+                if self.tagfg.get(t):
+                    fg = self.tagfg[t]
+            text = it["text"].lstrip()
+            c.create_text(tx, cy, text=fit_text(f, text, x1 - tx - px(8)), anchor="w", font=f,
+                          fill=fg)
+            vals = it["values"]
+            for j in range(1, len(self.cols)):
+                col = self.cols[j]
+                v = vals[j - 1] if j - 1 < len(vals) else ""
+                a, b = xs[j]
+                if col["kind"] == "bar":
+                    if v == "" or v is None:
+                        continue
+                    frac, bc = v if isinstance(v, tuple) else (v, ACCENT)
+                    frac = max(0.0, min(1.0, frac))
+                    bx0, bx1 = a + px(10), b - px(56)
+                    if bx1 - bx0 > px(20):
+                        round_rect(c, bx0, cy - px(3), bx1, cy + px(3), px(3), fill=TRACK,
+                                   outline="")
+                        if frac > 0:
+                            round_rect(c, bx0, cy - px(3), bx0 + max(px(4), (bx1 - bx0) * frac),
+                                       cy + px(3), px(3), fill=bc, outline="")
+                    c.create_text(b - px(8), cy, text="%.1f%%" % (frac * 100), anchor="e",
+                                  font=fs, fill=MUTED)
+                    continue
+                if v == "" or v is None:
+                    continue
+                t = fit_text(f, str(v), b - a - px(16))
+                cf = MUTED if col["muted"] else fg
+                if col["anchor"] == "e":
+                    c.create_text(b - px(10), cy, text=t, anchor="e", font=f, fill=cf)
+                else:
+                    c.create_text(a + px(10), cy, text=t, anchor="w", font=f, fill=cf)
+        if not items:
+            c.create_text(W / 2, px(40), text="Nothing here", font=fs, fill=FAINT)
+        self.sb.set(*self.yview())
+        self._draw_head()
+
+    def _draw_head(self):
+        h = self.head
+        h.delete("all")
+        W = self.body.winfo_width()
+        if W <= 1:
+            return
+        xs = self._col_x(W)
+        cy = px(15)
+        fs = self.app.f_small
+        for j, (col, (a, b)) in enumerate(zip(self.cols, xs)):
+            fg = TXT if self._hhover == j and col["command"] else MUTED
+            text = col["text"]
+            if j == 0:
+                x = a + (px(8) + px(18) if self.is_tree else px(8))
+                h.create_text(x, cy, text=text, anchor="w", font=fs, fill=fg)
+            elif col["anchor"] == "e" and col["kind"] != "bar":
+                h.create_text(b - px(10), cy, text=text, anchor="e", font=fs, fill=fg)
+            else:
+                h.create_text(a + px(10), cy, text=text, anchor="w", font=fs, fill=fg)
+        h.create_line(px(4), px(29), W - px(4), px(29), fill=BORDER)
+
+    def _head_col(self, x):
+        W = max(1, self.body.winfo_width())
+        for j, (a, b) in enumerate(self._col_x(W)):
+            if a <= x < b:
+                return j
+        return None
+
+    def _set_hhover(self, j):
+        if j != self._hhover:
+            self._hhover = j
+            self._draw_head()
+
+    def _on_head_motion(self, e):
+        j = self._head_col(e.x)
+        self._set_hhover(j)
+        cmd = j is not None and self.cols[j]["command"]
+        self.head.configure(cursor="hand2" if cmd else "")
+
+    def _on_head_click(self, e):
+        j = self._head_col(e.x)
+        if j is not None and self.cols[j]["command"]:
+            self.cols[j]["command"]()
+
+    def _set_hover(self, iid):
+        if iid != self._hover:
+            self._hover = iid
+            self._redraw()
+
+    def _on_motion(self, e):
+        self._set_hover(self.identify_row(e.y) or None)
+
+    def _toggle(self, iid):
+        it = self.items[iid]
+        if not it["children"]:
+            return
+        if not it["open"]:
+            self._focus = iid
+            self._emit("<<TreeviewOpen>>", now=True)
+            if iid in self.items:
+                self.items[iid]["open"] = True
+        else:
+            it["open"] = False
+        self._changed()
+
+    def _on_click(self, e):
+        self.body.focus_set()
+        iid = self.identify_row(e.y)
+        if not iid:
+            return
+        it = self.items[iid]
+        if self.is_tree and it["children"]:
+            ax = self._col_x(self.body.winfo_width())[0][0] + self._indent(it) - px(10)
+            if abs(e.x - ax) <= px(10):
+                self._toggle(iid)
+                return
+        self._focus = iid
+        self.selection_set(iid)
+
+    def _on_double(self, e):
+        iid = self.identify_row(e.y)
+        if iid and self.is_tree:
+            self._toggle(iid)
+
+    def _on_key(self, e):
+        self._ensure_flat()
+        if not self._flat:
+            return "break"
+        k = e.keysym
+        cur = self._index.get(self._sel, -1)
+        n = len(self._flat)
+        vis = self._visible()
+        nxt = None
+        if k == "Down":
+            nxt = min(n - 1, cur + 1)
+        elif k == "Up":
+            nxt = max(0, cur - 1)
+        elif k == "Next":
+            nxt = min(n - 1, max(0, cur) + vis - 1)
+        elif k == "Prior":
+            nxt = max(0, cur - vis + 1)
+        elif k == "Home":
+            nxt = 0
+        elif k == "End":
+            nxt = n - 1
+        elif k in ("Right", "Left") and self._sel:
+            it = self.items[self._sel]
+            if k == "Right":
+                if it["children"] and not it["open"]:
+                    self._toggle(self._sel)
+                elif it["children"]:
+                    self._ensure_flat()
+                    nxt = self._index.get(self._sel, cur) + 1
+            else:
+                if it["children"] and it["open"]:
+                    self._toggle(self._sel)
+                elif it["parent"]:
+                    nxt = self._index.get(it["parent"])
+        if nxt is not None and 0 <= nxt < len(self._flat):
+            iid = self._flat[nxt]
+            self._focus = iid
+            self.selection_set(iid)
+            self.see(iid)
+        return "break"
+
+
+class RoundPanel(tk.Canvas):
+    """A panel with rounded corners. Put content in .inner."""
+
+    def __init__(self, master, bg_outer=BG, fill=PANEL, radius=14):
+        super().__init__(master, bg=bg_outer, highlightthickness=0, bd=0)
+        self.fill = fill
+        self.r = px(radius)
+        self.inset = max(px(5), int(self.r * 0.42))
+        self.inner = tk.Frame(self, bg=fill)
+        self._win = self.create_window(self.inset, self.inset, window=self.inner, anchor="nw")
+        self.bind("<Configure>", self._layout)
+
+    def _layout(self, e):
+        self.delete("shape")
+        round_rect(self, 0, 0, e.width, e.height, self.r, fill=self.fill, outline=self.fill,
+                   tags="shape")
+        self.tag_lower("shape")
+        self.itemconfigure(self._win, width=max(1, e.width - 2 * self.inset),
+                           height=max(1, e.height - 2 * self.inset))
 
 
 # --------------------------------------------------------------------------
@@ -933,6 +1868,7 @@ class App:
         self._init_fonts()
         self._init_style()
         self._icons = {}
+        self.menu = PopupMenu(self)
         self.app_icon = self._make_logo(64)
         self.logo_small = self._make_logo(px(30))
         try:
@@ -969,7 +1905,7 @@ class App:
         self.spin = 0
         self.current_screen = None
         self.center_item = None
-        self.ctx_menu = None
+        self.ctx_menu = self.menu
 
         self._build_header()
         self.body = tk.Frame(self.root, bg=BG)
@@ -1007,25 +1943,6 @@ class App:
                      bordercolor=BORDER, lightcolor=PANEL, darkcolor=PANEL, troughcolor=PANEL,
                      focuscolor=ACCENT, selectbackground=SEL, selectforeground="#ffffff",
                      font=self.f_body)
-        st.configure("Treeview", background=PANEL, fieldbackground=PANEL, foreground=TXT,
-                     rowheight=px(28), borderwidth=0, relief="flat", font=self.f_body)
-        st.map("Treeview", background=[("selected", SEL)], foreground=[("selected", "#ffffff")])
-        st.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
-        st.configure("Treeview.Heading", background=PANEL2, foreground=MUTED, relief="flat",
-                     borderwidth=0, font=self.f_small, padding=(px(8), px(6)),
-                     lightcolor=PANEL2, darkcolor=PANEL2, bordercolor=PANEL2)
-        st.map("Treeview.Heading", background=[("active", PANEL3)],
-               foreground=[("active", TXT)])
-        st.configure("Treeview.Item", indicatorsize=px(10))
-        for orient in ("Vertical", "Horizontal"):
-            st.configure("%s.TScrollbar" % orient, background=PANEL3, troughcolor=PANEL,
-                         bordercolor=PANEL, lightcolor=PANEL3, darkcolor=PANEL3,
-                         arrowcolor=MUTED, gripcount=0, relief="flat", borderwidth=0)
-            st.map("%s.TScrollbar" % orient, background=[("active", HOVER)],
-                   lightcolor=[("active", HOVER)], darkcolor=[("active", HOVER)])
-        st.layout("Vertical.TScrollbar", [("Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
-            ("Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
-        st.configure("Vertical.TScrollbar", width=px(10), arrowsize=px(10))
         st.configure("TPanedwindow", background=BG)
         st.configure("Sash", sashthickness=px(8), background=BG, lightcolor=BG, bordercolor=BG,
                      gripcount=0)
@@ -1068,14 +1985,28 @@ class App:
             return im
         im = tk.PhotoImage(width=16, height=16)
         if kind == "folder":
-            im.put(darken(color, .12), to=(1, 2, 7, 4))
-            im.put(color, to=(1, 4, 15, 14))
-            im.put(lighten(color, .25), to=(1, 4, 15, 5))
+            back = darken(color, .28)
+            im.put(back, to=(1, 2, 7, 4))            # tab
+            im.put(back, to=(1, 3, 15, 13))          # back sheet
+            im.put(color, to=(1, 5, 15, 14))         # front
+            im.put(lighten(color, .22), to=(1, 5, 15, 6))
+            for xy in ((1, 2), (6, 2), (1, 13), (14, 13)):
+                im.transparency_set(xy[0], xy[1], True)
         elif kind == "chip":
             im.put(color, to=(3, 3, 13, 13))
-        else:  # file
-            im.put(color, to=(3, 1, 13, 15))
-            im.put(lighten(color, .35), to=(3, 1, 13, 2))
+            for xy in ((3, 3), (12, 3), (3, 12), (12, 12)):
+                im.transparency_set(xy[0], xy[1], True)
+        else:  # file: a page with a folded corner
+            im.put(darken(color, .05), to=(3, 1, 13, 15))
+            fold = lighten(color, .45)
+            for i in range(4):                       # cut the corner, draw the fold
+                for j in range(4 - i):
+                    im.transparency_set(12 - j, 1 + i, True)
+            for i in range(3):
+                im.put(fold, to=(9 + i, 1 + i, 10 + i, 5))
+            im.transparency_set(3, 1, True)
+            im.transparency_set(3, 14, True)
+            im.transparency_set(12, 14, True)
         z = int(round(S))
         if z >= 2:
             im = im.zoom(z)
@@ -1097,39 +2028,44 @@ class App:
         tk.Label(t, text="Disk usage analyzer", font=self.f_tiny, fg=MUTED,
                  bg=SURFACE).pack(anchor="w")
 
-        self.btn_home = RoundButton(inner, "Drives", self.show_home, kind="ghost",
-                                    font=self.f_body, bg=SURFACE)
-        self.btn_home.pack(side="left", padx=(0, px(4)))
-        self.btn_open = RoundButton(inner, "Open folder…", self.choose_folder, kind="ghost",
-                                    font=self.f_body, bg=SURFACE)
-        self.btn_open.pack(side="left", padx=px(4))
-        self.btn_rescan = RoundButton(inner, "Rescan", self.rescan_all, kind="ghost",
-                                      font=self.f_body, bg=SURFACE)
-        self.btn_rescan.pack(side="left", padx=px(4))
-        self.btn_trash = RoundButton(inner, "Empty Trash", self.empty_trash_flow, kind="ghost",
-                                     font=self.f_body, bg=SURFACE)
-        self.btn_trash.pack(side="left", padx=px(4))
+        tk.Frame(inner, bg=BORDER, width=1).pack(side="left", fill="y", pady=px(16),
+                                                 padx=(0, px(14)))
+        nav = dict(kind="ghost", font=self.f_body, bg=SURFACE, padx=12, pady=7)
+        self.btn_home = RoundButton(inner, "Drives", self.show_home, icon="drive", **nav)
+        self.btn_home.pack(side="left", padx=(0, px(2)))
+        self.btn_open = RoundButton(inner, "Open folder", self.choose_folder, icon="folder", **nav)
+        self.btn_open.pack(side="left", padx=px(2))
+        self.btn_rescan = RoundButton(inner, "Rescan", self.rescan_all, icon="refresh", **nav)
+        self.btn_rescan.pack(side="left", padx=px(2))
+        self.btn_trash = RoundButton(inner, "Empty Trash", self.empty_trash_flow, icon="trash",
+                                     **nav)
+        self.btn_trash.pack(side="left", padx=px(2))
 
-        self.btn_opts = RoundButton(inner, "Options ▾", self._show_options, kind="default",
-                                    font=self.f_body, bg=SURFACE)
+        self.btn_opts = RoundButton(inner, "Options", self._show_options, icon="sliders", **nav)
         self.btn_opts.pack(side="right")
-        self.opts_menu = self._menu()
-        self.opts_menu.add_checkbutton(label="Show apparent size (instead of size on disk)",
-                                       variable=self.apparent, command=self._apparent_changed)
-        self.opts_menu.add_checkbutton(label="Cross filesystem boundaries when scanning",
-                                       variable=self.cross_fs)
-        self.opts_menu.add_separator()
-        self.opts_menu.add_command(label="About LXSTAT", command=self._about)
         tk.Frame(self.root, bg=BORDER, height=1).pack(fill="x", side="top")
-
-    def _menu(self):
-        return tk.Menu(self.root, tearoff=0, bg=PANEL2, fg=TXT, activebackground=ACCENT,
-                       activeforeground="#ffffff", selectcolor=ACCENT, bd=0, relief="flat",
-                       font=self.f_body, activeborderwidth=px(4))
 
     def _show_options(self):
         b = self.btn_opts
-        self.opts_menu.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height() + px(4))
+        if self.menu.is_open() or time.time() - self.menu.closed_at < 0.35:
+            self.menu.close()     # a click on the button while open closes it
+            return
+
+        def toggle(var, cb=None):
+            var.set(not var.get())
+            if cb:
+                cb()
+
+        entries = [
+            dict(label="Show apparent size", check=self.apparent.get(),
+                 command=lambda: toggle(self.apparent, self._apparent_changed)),
+            dict(label="Cross filesystem boundaries", check=self.cross_fs.get(),
+                 command=lambda: toggle(self.cross_fs)),
+            None,
+            dict(label="About LXSTAT", icon="info", command=self._about),
+        ]
+        self.menu.popup(entries, 0, 0, anchor_below=(
+            b.winfo_rootx() + b.winfo_width() - px(250), b.winfo_rooty() + b.winfo_height() + px(6)))
 
     def _build_status(self):
         sb = tk.Frame(self.root, bg=SURFACE, height=px(30))
@@ -1155,7 +2091,7 @@ class App:
         hdr.pack(fill="x")
         tk.Label(hdr, text="DRIVES", font=self.f_tiny, fg=FAINT, bg=BG).pack(side="left")
         RoundButton(hdr, "Refresh", self.refresh_drives, kind="ghost", font=self.f_small,
-                    padx=10, pady=3, bg=BG).pack(side="right")
+                    padx=8, pady=3, bg=BG, icon="refresh").pack(side="left", padx=(px(10), 0))
         self.cards = tk.Frame(wrap, bg=BG)
         self.cards.pack(fill="x", pady=(px(10), px(26)))
         tk.Label(wrap, text="FOLDERS", font=self.f_tiny, fg=FAINT, bg=BG).pack(anchor="w")
@@ -1205,7 +2141,7 @@ class App:
 
     def _reflow_cards(self):
         width = max(1, self.home.winfo_width() - px(80))
-        cw = px(330) + px(14)
+        cw = px(316) + px(14)
         cols = max(1, width // cw)
         for lst in (self._card_widgets, self._card_widgets2):
             for i, w in enumerate(lst):
@@ -1213,7 +2149,7 @@ class App:
                        sticky="nw")
 
     def _card_base(self, parent, height, onclick):
-        W, H = px(330), px(height)
+        W, H = px(316), px(height)
         c = tk.Canvas(parent, width=W, height=H, bg=BG, highlightthickness=0, cursor="hand2")
         c._hover = False
 
@@ -1238,31 +2174,11 @@ class App:
         return c, W, H
 
     def _draw_glyph(self, c, kind, x, y):
-        if kind == "drive":
-            round_rect(c, x, y + px(6), x + px(40), y + px(34), px(6), fill=PANEL3, outline="")
-            c.create_rectangle(x + px(6), y + px(26), x + px(26), y + px(28), fill=FAINT,
-                               outline="")
-            c.create_oval(x + px(30), y + px(24), x + px(35), y + px(29), fill=GOOD, outline="")
-        elif kind == "home":
-            c.create_polygon(x + px(20), y + px(4), x + px(40), y + px(20), x + px(35),
-                             y + px(20), x + px(35), y + px(36), x + px(5), y + px(36),
-                             x + px(5), y + px(20), x, y + px(20), fill=ACCENT, outline="")
-            c.create_rectangle(x + px(16), y + px(24), x + px(24), y + px(36), fill=PANEL,
-                               outline="")
-        elif kind == "trash":
-            col = "#9aa3b5"
-            c.create_rectangle(x + px(14), y + px(2), x + px(26), y + px(6), fill=col, outline="")
-            round_rect(c, x + px(4), y + px(6), x + px(36), y + px(11), px(2), fill=col,
-                       outline="")
-            c.create_polygon(x + px(7), y + px(13), x + px(33), y + px(13), x + px(31),
-                             y + px(37), x + px(9), y + px(37), fill=col, outline="")
-            for dx in (14, 20, 26):
-                c.create_line(x + px(dx), y + px(17), x + px(dx), y + px(33), fill=PANEL,
-                              width=max(1, px(2)))
-        else:
-            c.create_rectangle(x, y + px(6), x + px(16), y + px(12), fill=darken(FOLDER, .15),
-                               outline="")
-            round_rect(c, x, y + px(10), x + px(40), y + px(36), px(4), fill=FOLDER, outline="")
+        """A line icon on a tinted rounded badge, 40x40 at (x, y)."""
+        col = {"trash": "#a3acbf", "home": GOOD}.get(kind, ACCENT)
+        bg = mix(col, PANEL, 0.82)
+        round_rect(c, x, y, x + px(40), y + px(40), px(10), fill=bg, outline="")
+        draw_icon(c, kind, x + px(9), y + px(9), px(22), col, bg=bg)
 
     def _drive_card(self, parent, d):
         c, W, H = self._card_base(parent, 150, lambda: self.start_scan(d["mount"]))
@@ -1291,7 +2207,7 @@ class App:
 
     def _simple_card(self, parent, title, sub, glyph, cmd):
         c, W, H = self._card_base(parent, 84, cmd)
-        self._draw_glyph(c, glyph, px(18), px(20))
+        self._draw_glyph(c, glyph, px(18), px(22))
         c.create_text(px(70), px(22), text=title, anchor="nw", font=self.f_h2, fill=TXT)
         c.create_text(px(70), px(46), text=fit_text(self.f_small, sub, W - px(90)), anchor="nw",
                       font=self.f_small, fill=MUTED, tags="sub")
@@ -1439,14 +2355,14 @@ class App:
         pw = ttk.PanedWindow(self.res, orient="horizontal")
         pw.pack(fill="both", expand=True, padx=px(10), pady=px(10))
         self.paned = pw
-        left = tk.Frame(pw, bg=PANEL)
-        right = tk.Frame(pw, bg=PANEL)
-        pw.add(left, weight=5)
-        pw.add(right, weight=6)
+        leftp, rightp = RoundPanel(pw), RoundPanel(pw)
+        pw.add(leftp, weight=5)
+        pw.add(rightp, weight=6)
+        left, right = leftp.inner, rightp.inner
 
         # ---- left panel
         lt = tk.Frame(left, bg=PANEL)
-        lt.pack(fill="x", padx=px(10), pady=px(10))
+        lt.pack(fill="x", padx=px(6), pady=(px(4), px(8)))
         self.tabs = Segmented(lt, ["Folders", "File types", "Largest files"], self._tab_changed,
                               self.f_small)
         self.tabs.pack(side="left")
@@ -1455,18 +2371,18 @@ class App:
         stack = tk.Frame(left, bg=PANEL)
         stack.pack(fill="both", expand=True)
 
-        f1, self.tree = self._make_tree(stack, ("size", "pct", "items", "mtime"))
+        f1, self.tree = self._make_tree(stack, ("size", "pct", "items", "mtime"), tree=True)
         t = self.tree
         t.heading("#0", text="Name", anchor="w", command=lambda: self.sort_by("name"))
         t.heading("size", text="Size", anchor="e", command=lambda: self.sort_by("size"))
         t.heading("pct", text="% of parent", anchor="w", command=lambda: self.sort_by("size"))
         t.heading("items", text="Items", anchor="e", command=lambda: self.sort_by("count"))
         t.heading("mtime", text="Modified", anchor="e", command=lambda: self.sort_by("mtime"))
-        t.column("#0", width=px(300), minwidth=px(140), stretch=True)
-        t.column("size", width=px(86), minwidth=px(70), anchor="e", stretch=False)
-        t.column("pct", width=px(172), minwidth=px(90), anchor="w", stretch=False)
-        t.column("items", width=px(74), minwidth=px(50), anchor="e", stretch=False)
-        t.column("mtime", width=px(92), minwidth=px(60), anchor="e", stretch=False)
+        t.column("#0", width=px(300), minwidth=px(150), stretch=True)
+        t.column("size", width=px(86), anchor="e")
+        t.column("pct", width=px(150), kind="bar")
+        t.column("items", width=px(78), anchor="e", muted=True)
+        t.column("mtime", width=px(96), anchor="e", muted=True)
         t.tag_configure("err", foreground="#ff8a94")
         t.tag_configure("mount", foreground=MUTED)
         t.tag_configure("more", foreground=FAINT)
@@ -1484,11 +2400,11 @@ class App:
         ty.heading("size", text="Size", anchor="e")
         ty.heading("pct", text="% of total", anchor="w")
         ty.heading("files", text="Files", anchor="e")
-        ty.column("#0", width=px(130), minwidth=px(90), stretch=False)
-        ty.column("cat", width=px(150), minwidth=px(80), stretch=True)
-        ty.column("size", width=px(86), anchor="e", stretch=False)
-        ty.column("pct", width=px(172), anchor="w", stretch=False)
-        ty.column("files", width=px(80), anchor="e", stretch=False)
+        ty.column("#0", width=px(130), minwidth=px(110), stretch=True)
+        ty.column("cat", width=px(170), muted=True)
+        ty.column("size", width=px(86), anchor="e")
+        ty.column("pct", width=px(150), kind="bar")
+        ty.column("files", width=px(80), anchor="e", muted=True)
         ty.bind("<<TreeviewSelect>>", self._on_type_select)
 
         f3, self.largest = self._make_tree(stack, ("size", "where", "mtime"))
@@ -1497,10 +2413,10 @@ class App:
         lg.heading("size", text="Size", anchor="e")
         lg.heading("where", text="Folder", anchor="w")
         lg.heading("mtime", text="Modified", anchor="e")
-        lg.column("#0", width=px(230), minwidth=px(120), stretch=False)
-        lg.column("size", width=px(86), anchor="e", stretch=False)
-        lg.column("where", width=px(260), minwidth=px(100), stretch=True)
-        lg.column("mtime", width=px(92), anchor="e", stretch=False)
+        lg.column("#0", width=px(230), minwidth=px(160), stretch=True)
+        lg.column("size", width=px(86), anchor="e")
+        lg.column("where", width=px(230), muted=True)
+        lg.column("mtime", width=px(96), anchor="e", muted=True)
         lg.bind("<<TreeviewSelect>>", self._on_largest_select)
         lg.bind("<Button-3>", lambda e: self._on_list_rclick(e, self.largest))
         lg.bind("<Double-1>", lambda e: self._open_selected_largest())
@@ -1511,9 +2427,9 @@ class App:
 
         # ---- right panel
         rt = tk.Frame(right, bg=PANEL)
-        rt.pack(fill="x", padx=px(10), pady=px(10))
-        self.btn_up = RoundButton(rt, "↑  Up", self.chart_up, kind="default", font=self.f_small,
-                                  padx=10, pady=4, bg=PANEL)
+        rt.pack(fill="x", padx=px(6), pady=(px(4), px(8)))
+        self.btn_up = RoundButton(rt, "Up", self.chart_up, kind="default", font=self.f_small,
+                                  padx=10, pady=4, bg=PANEL, icon="up")
         self.btn_up.pack(side="left")
         self.crumbs = tk.Frame(rt, bg=PANEL)
         self.crumbs.pack(side="left", fill="x", expand=True, padx=px(10))
@@ -1530,14 +2446,9 @@ class App:
         self.canvas.bind("<Button-3>", self._on_canvas_rclick)
         self.legend.bind("<Configure>", lambda e: self.draw_legend())
 
-    def _make_tree(self, parent, cols):
-        f = tk.Frame(parent, bg=PANEL)
-        t = ttk.Treeview(f, columns=cols, selectmode="browse")
-        sb = ttk.Scrollbar(f, orient="vertical", command=t.yview, style="Vertical.TScrollbar")
-        t.configure(yscrollcommand=sb.set)
-        sb.pack(side="right", fill="y", padx=(px(2), px(4)), pady=(0, px(4)))
-        t.pack(side="left", fill="both", expand=True, padx=(px(6), 0), pady=(0, px(6)))
-        return f, t
+    def _make_tree(self, parent, cols, tree=False):
+        t = ListView(parent, self, cols, tree=tree)
+        return t, t
 
     def _tab_changed(self, i):
         for j, f in enumerate(self.tab_frames):
@@ -1592,11 +2503,13 @@ class App:
     def row_values(self, node):
         s = self.sz(node)
         p = self.sz(node.parent) if node.parent is not None else s
-        pct = (100.0 * s / p) if p > 0 else 0.0
-        k = int(round(pct / 10.0))
-        bar = "█" * k + "░" * (10 - k)
+        frac = (float(s) / p) if p > 0 else 0.0
+        if node.is_dir:
+            col = ACCENT if not node.flags & (F_ERR | F_MOUNT) else FAINT
+        else:
+            col = cat_of_ext(ext_of(node.name))[1]
         items = "{:,}".format(node.count) if node.is_dir else ""
-        return (human(s), "%s  %5.1f%%" % (bar, pct), items, fmt_time(node.mtime))
+        return (human(s), (frac, col), items, fmt_time(node.mtime))
 
     def node_icon(self, node):
         if node.is_dir:
@@ -1765,14 +2678,11 @@ class App:
         rows = sorted(exts.items(), key=lambda kv: kv[1][0], reverse=True)[:600]
         for i, (e, (s, n)) in enumerate(rows):
             cat = cat_of_ext(e)
-            pct = 100.0 * s / total
-            k = int(round(pct / 10.0))
             iid = "t%d" % i
             self.ty_iid[iid] = e
             t.insert("", "end", iid=iid, text=" " + (disp(e) if e else "(none)"),
                      image=self.icon("chip", cat[1]),
-                     values=(cat[0], human(s), "%s  %5.1f%%" % ("█" * k + "░" * (10 - k), pct),
-                             "{:,}".format(n)))
+                     values=(cat[0], human(s), (float(s) / total, cat[1]), "{:,}".format(n)))
 
     def fill_largest(self):
         t = self.largest
@@ -1914,11 +2824,15 @@ class App:
                                 font=self.f_h2)
 
     # ---- sunburst
-    def sun_color(self, a0, a1, depth, is_dir):
-        h = ((a0 + a1) / 2.0) / 360.0
-        if is_dir:
-            return hls(h, 0.50 + 0.045 * depth, 0.66 - 0.04 * depth)
-        return hls(h, 0.62 + 0.03 * depth, 0.30)
+    def sun_color(self, base, depth, idx, is_dir):
+        """Shade of the top-level branch color: deeper rings fade toward the panel, siblings
+        alternate slightly so neighbours stay apart, and files are greyed out."""
+        c = mix(base, PANEL, min(0.55, 0.09 * depth))
+        if idx % 2:
+            c = lighten(c, 0.07)
+        if not is_dir:
+            c = mix(c, "#9aa3b5", 0.55)
+        return c
 
     def draw_sunburst(self):
         c = self.canvas
@@ -1935,19 +2849,20 @@ class App:
         if total <= 0 or not root.children:
             self._empty(W, H)
             return
-        min_span = 0.3
+        min_span = 0.45
         drawn = 0
-        stack = [(root, 0, 0.0, 360.0)]
+        stack = [(root, 0, 0.0, 360.0, None)]
         sin, cos, rad = math.sin, math.cos, math.radians
+        pal = SUN_PALETTE
         while stack and drawn < 14000:
-            node, d, a0, a1 = stack.pop()
+            node, d, a0, a1, base = stack.pop()
             ns = self.sz(node)
             if ns <= 0 or not node.children:
                 continue
             scale = (a1 - a0) / ns
             ri, ro = r0 + d * ring, r0 + (d + 1) * ring
             a = a0
-            for k in node.children:
+            for idx, k in enumerate(node.children):
                 span = self.sz(k) * scale
                 if span < min_span:
                     break
@@ -1962,16 +2877,17 @@ class App:
                     t = rad(a + span * i / steps)
                     pts.append(cx + ri * sin(t))
                     pts.append(cy - ri * cos(t))
-                col = self.sun_color(a, b, d, k.is_dir)
-                item = c.create_polygon(pts, fill=col, outline=PANEL, width=1)
+                kb = base if base is not None else pal[idx % len(pal)]
+                col = self.sun_color(kb, d, idx, k.is_dir)
+                item = c.create_polygon(pts, fill=col, outline=PANEL, width=max(1, px(1.2)))
                 self._register(item, k, col)
                 drawn += 1
                 if k.is_dir and k.children and d + 1 < maxd:
-                    stack.append((k, d + 1, a, b))
+                    stack.append((k, d + 1, a, b, kb))
                 a = b
         # center
-        cr = r0 - px(4)
-        item = c.create_oval(cx - cr, cy - cr, cx + cr, cy + cr, fill=PANEL2, outline="")
+        cr = r0 - px(5)
+        item = c.create_oval(cx - cr, cy - cr, cx + cr, cy + cr, fill=PANEL2, outline=BORDER)
         self.item2node[item] = None
         self.item_fill[item] = PANEL2
         self.center_item = item
@@ -2256,32 +3172,35 @@ class App:
 
     # --------------------------------------------------------- file actions
     def context_menu(self, node, x, y):
-        # One menu reused for every right-click. Building a new tk.Menu each time leaked the
-        # widget plus its callbacks, which held on to the node and so to the whole scan tree.
-        m = self.ctx_menu
-        if m is None:
-            m = self.ctx_menu = self._menu()
-        m.delete(0, "end")   # also unregisters the old entries' Tcl callbacks
+        # The entries only name an action; the node itself is kept in self._ctx_node, so a
+        # closed menu holds no reference to the scan tree.
         self._ctx_node = node
         act = self._ctx_action
+        busy = self.busy
+        e = []
         if node.is_dir:
-            m.add_command(label="Open in file manager", command=lambda: act("open"))
+            e.append(dict(label="Open in file manager", icon="open", command=lambda: act("open")))
             if node.children:
-                m.add_command(label="Show in chart", command=lambda: act("chart"))
-            m.add_command(label="Rescan this folder", command=lambda: act("rescan"))
+                e.append(dict(label="Show in chart", icon="chart", command=lambda: act("chart")))
+            e.append(dict(label="Rescan this folder", icon="refresh", enabled=not busy,
+                          command=lambda: act("rescan")))
         else:
-            m.add_command(label="Open file", command=lambda: act("open"))
-            m.add_command(label="Show in file manager", command=lambda: act("reveal"))
-        m.add_command(label="Copy path", command=lambda: act("copy"))
+            e.append(dict(label="Open file", icon="open", command=lambda: act("open")))
+            e.append(dict(label="Show in file manager", icon="folder",
+                          command=lambda: act("reveal")))
+        e.append(dict(label="Copy path", icon="copy", command=lambda: act("copy")))
         if node is not self.scan_root:
-            m.add_separator()
-            m.add_command(label="Move to Trash", command=lambda: act("trash"))
-            m.add_command(label="Delete permanently…", foreground="#ff8a94",
-                          command=lambda: act("delete"))
-        try:
-            m.tk_popup(x, y)
-        finally:
-            m.grab_release()
+            e.append(None)
+            e.append(dict(label="Move to Trash", icon="trash", shortcut="Del", enabled=not busy,
+                          command=lambda: act("trash")))
+            e.append(dict(label="Delete permanently…", icon="x", shortcut="Shift+Del",
+                          danger=True, enabled=not busy, command=lambda: act("delete")))
+        name = disp(node.name if node.parent is not None else node.path())
+        if node.is_dir:
+            sub = "Folder · %s · %s items" % (human(self.sz(node)), "{:,}".format(node.count))
+        else:
+            sub = "%s · %s" % (cat_of_ext(ext_of(node.name))[0], human(self.sz(node)))
+        self.menu.popup(e, x + 2, y + 2, header=(name, sub))
 
     def _ctx_action(self, what):
         node, self._ctx_node = self._ctx_node, None
@@ -2680,17 +3599,28 @@ class App:
             txt += "   ·   " + ("apparent size" if self._apparent else "size on disk")
             self.status_r.configure(text=txt)
 
-    def _dialog(self, title, message, buttons):
+    def _dialog(self, title, message, buttons, icon="info"):
+        self.menu.close()
         top = tk.Toplevel(self.root, bg=PANEL)
         top.title(title)
         top.transient(self.root)
         top.resizable(False, False)
         result = [None]
         box = tk.Frame(top, bg=PANEL)
-        box.pack(fill="both", expand=True, padx=px(24), pady=px(20))
-        tk.Label(box, text=title, font=self.f_h2, fg=TXT, bg=PANEL).pack(anchor="w")
-        tk.Label(box, text=message, font=self.f_body, fg=MUTED, bg=PANEL, justify="left",
-                 wraplength=px(460)).pack(anchor="w", pady=(px(10), px(20)))
+        box.pack(fill="both", expand=True, padx=px(24), pady=(px(22), px(18)))
+        top_row = tk.Frame(box, bg=PANEL)
+        top_row.pack(fill="x")
+        col = DANGER if icon == "warn" else ACCENT
+        badge = tk.Canvas(top_row, width=px(40), height=px(40), bg=PANEL, highlightthickness=0)
+        badge.pack(side="left", anchor="n", padx=(0, px(16)))
+        badge.create_oval(0, 0, px(40), px(40), fill=mix(col, PANEL, 0.78), outline="")
+        draw_icon(badge, icon, px(10), px(10), px(20), col, bg=mix(col, PANEL, 0.78))
+        text = tk.Frame(top_row, bg=PANEL)
+        text.pack(side="left", fill="x", expand=True)
+        tk.Label(text, text=title, font=self.f_h2, fg=TXT, bg=PANEL).pack(anchor="w")
+        tk.Label(text, text=message, font=self.f_body, fg=MUTED, bg=PANEL, justify="left",
+                 wraplength=px(420)).pack(anchor="w", pady=(px(6), 0))
+        tk.Frame(box, bg=BORDER, height=1).pack(fill="x", pady=(px(20), px(14)))
         row = tk.Frame(box, bg=PANEL)
         row.pack(fill="x")
 
@@ -2719,7 +3649,7 @@ class App:
     def confirm(self, title, message, ok_text, danger=False):
         return bool(self._dialog(title, message, [("Cancel", "default", False),
                                                   (ok_text, "danger" if danger else "primary",
-                                                   True)]))
+                                                   True)], icon="warn" if danger else "info"))
 
     def alert(self, title, message):
         self._dialog(title, message, [("OK", "primary", True)])
