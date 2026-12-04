@@ -26,7 +26,7 @@ import tkinter as tk
 from tkinter import ttk, font as tkfont, filedialog
 
 APP_NAME = "LXSTAT"
-APP_VERSION = "1.0"
+APP_VERSION = "1.0.0"
 
 # --------------------------------------------------------------------------
 # Theme
@@ -2755,8 +2755,13 @@ def main():
     path = None
     args = [a for a in sys.argv[1:] if not a.startswith("-")]
     if "-h" in sys.argv or "--help" in sys.argv:
-        print("Usage: ./run.sh [FOLDER]\n\nLXSTAT disk usage analyzer. Optionally pass a folder "
-              "to scan right away.\nEnv: LXSTAT_SCALE=1.5 to force UI scaling.")
+        print("Usage: lxstat [FOLDER]   (or ./run.sh [FOLDER])\n\nLXSTAT %s, disk usage analyzer. "
+              "Optionally pass a folder to scan right away.\n\n"
+              "  -h, --help     show this help\n  -V, --version  show the version\n\n"
+              "Env: LXSTAT_SCALE=1.5 to force UI scaling." % APP_VERSION)
+        return
+    if "-V" in sys.argv or "--version" in sys.argv:
+        print("LXSTAT %s" % APP_VERSION)
         return
     if args:
         path = args[0]

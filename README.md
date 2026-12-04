@@ -7,11 +7,12 @@
 A fast, clean disk usage analyzer for Linux, in the spirit of WinDirStat and Baobab.
 
 ![Platform](https://img.shields.io/badge/platform-Linux-6d8dff)
-![Python](https://img.shields.io/badge/python-3-3776AB)
+![Release](https://img.shields.io/github/v/release/narl3yyy-svg/LXSTAT?color=6d8dff)
+![Python](https://img.shields.io/badge/python-3.8%2B-3776AB)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-2ea44f)
 ![License](https://img.shields.io/badge/license-GPL--3.0-blue)
 
-[Quick start](#quick-start) · [Features](#features) · [Shortcuts](#keyboard-shortcuts) · [FAQ](#faq)
+[Install](#install) · [Quick start](#quick-start) · [Features](#features) · [Shortcuts](#keyboard-shortcuts) · [FAQ](#faq)
 
 </div>
 
@@ -20,29 +21,51 @@ A fast, clean disk usage analyzer for Linux, in the spirit of WinDirStat and Bao
 ## Why LXSTAT
 
 - **Zero dependencies.** Pure Python standard library plus Tkinter. Nothing to `pip install`.
-- **One command.** Clone it and run `./run.sh`.
+- **One command.** Install with `./install.sh`, or run straight from the folder with `./run.sh`.
 - **Built for big drives.** It scans over a million files with live progress and stays light on memory.
 - **Safe by default.** Every delete asks first, and Move to Trash is always offered.
 
-## Quick start
+## Install
+
+Download the latest release from the **[Releases page](https://github.com/narl3yyy-svg/LXSTAT/releases/latest)** and extract it, or clone the repo:
 
 ```bash
 git clone https://github.com/narl3yyy-svg/LXSTAT.git
 cd LXSTAT
-./run.sh
+./install.sh
 ```
 
-To scan one folder straight away, pass its path:
+That's it. LXSTAT is now in your application menu, and you can start it from a terminal with `lxstat`.
+It installs for your user only, so no `sudo` is needed.
 
-```bash
-./run.sh ~/Videos
-```
+| Command | What it does |
+| --- | --- |
+| `./install.sh` | Install, or update after a `git pull` |
+| `./install.sh --uninstall` | Remove LXSTAT |
 
-> **Tkinter missing?** On Ubuntu and Debian it is one package:
+The app goes to `~/.local/share/lxstat`, the command to `~/.local/bin/lxstat`, and a menu entry and icon are added.
+
+> **Tkinter missing?** The installer tells you and offers to install it. On Ubuntu and Debian it's one package:
 >
 > ```bash
 > sudo apt install python3-tk
 > ```
+
+## Quick start
+
+Open **LXSTAT** from your application menu, pick a drive, and watch the scan fill in.
+
+To scan one folder straight away, pass its path:
+
+```bash
+lxstat ~/Videos
+```
+
+You can also run it from the folder without installing:
+
+```bash
+./run.sh
+```
 
 ## Features
 
