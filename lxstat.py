@@ -26,7 +26,7 @@ import tkinter as tk
 from tkinter import ttk, font as tkfont, filedialog
 
 APP_NAME = "LXSTAT"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 
 # --------------------------------------------------------------------------
 # Theme
